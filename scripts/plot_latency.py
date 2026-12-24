@@ -43,7 +43,9 @@ def main() -> None:
         buckets: dict[int, list[float]] = defaultdict(list)
         for ts, values in samples[name].items():
             buckets[(ts - start) // args.bucket].extend(values)
-        xs = sorted(buckets)[:-1]  # the last bucket is cut short by the end of the test
+        xs = sorted(buckets)
+        if len(xs) > 1:
+            xs = xs[:-1]  # the last bucket is cut short by the end of the test
         ax.plot([(x + 1) * args.bucket / 60 for x in xs], [p95(buckets[x]) for x in xs], label=name)
     ax.set_xlabel("minutes since start")
     ax.set_ylabel(f"p95 latency, ms ({args.bucket} s buckets)")

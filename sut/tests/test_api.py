@@ -84,3 +84,34 @@ def test_orders_history_is_paginated_newest_first(client: TestClient, auth: dict
     rest = client.get("/orders", params={"before_id": ids[3], "limit": 10}, headers=auth).json()
     assert [o["id"] for o in rest] == [ids[2], ids[1], ids[0]]
     assert client.get("/orders", params={"limit": 101}, headers=auth).status_code == 422
+
+
+def test_orders_history_pages_keep_multi_item_orders_whole(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    big = client.post(
+        "/orders",
+        json={"items": [{"product_id": 1, "quantity": 2}, {"product_id": 2, "quantity": 1}]},
+        headers=auth,
+    ).json()["id"]
+    newer = client.post(
+        "/orders", json={"items": [{"product_id": 3, "quantity": 1}]}, headers=auth
+    ).json()["id"]
+    second_page = client.get(
+        "/orders", params={"before_id": newer, "limit": 1}, headers=auth
+    ).json()
+    assert [o["id"] for o in second_page] == [big]
+    assert [(i["product_id"], i["quantity"]) for i in second_page[0]["items"]] == [(1, 2), (2, 1)]
+    assert client.get("/orders", params={"before_id": big}, headers=auth).json() == []
+    assert client.get("/orders", params={"before_id": 2**63}, headers=auth).status_code == 422
+
+
+def test_orders_history_shows_only_own_orders(client: TestClient, auth: dict[str, str]) -> None:
+    mine = client.post(
+        "/orders", json={"items": [{"product_id": 1, "quantity": 1}]}, headers=auth
+    ).json()["id"]
+    r = client.post("/auth/login", json={"username": "user2", "password": db.PASSWORD})
+    other = {"Authorization": f"Bearer {r.json()['token']}"}
+    client.post("/orders", json={"items": [{"product_id": 2, "quantity": 1}]}, headers=other)
+    assert [o["id"] for o in client.get("/orders", headers=auth).json()] == [mine]
+    assert mine not in [o["id"] for o in client.get("/orders", headers=other).json()]

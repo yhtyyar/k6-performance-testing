@@ -5,19 +5,21 @@
 Load, stress, spike, soak and breakpoint tests written in **k6 + TypeScript** for a small shop API
 that lives in this repository, so every run is reproducible and nobody's production gets hammered.
 
-The suite found a real problem: order history latency grew **linearly with data volume**
-(an N+1 query plus a missing index) while every short test stayed green.
-The investigation and the before/after numbers are in **[docs/REPORT.md](docs/REPORT.md)**.
+The first version of the service ships with a **deliberately planted** performance bug in order
+history (an N+1 query plus a missing index). Smoke and a short load test stay green; a 20-minute
+load run on CI shows p95 of `GET /orders` climbing to 2.8 s and dragging the other endpoints with
+it. How it was found, the fix, and before/after numbers that separate the effect of the index from
+the effect of pagination: **[docs/REPORT.md](docs/REPORT.md)**.
 
 ## What is inside
 
 | Part | Details |
 |---|---|
-| System under test | [`sut/`](sut): FastAPI + SQLite shop: catalog, search, login, orders. 11 pytest API tests, mypy strict, ruff. Runs in Docker capped at 1 CPU / 512 MB so results are comparable between runs |
+| System under test | [`sut/`](sut): FastAPI + SQLite shop: catalog, search, login, orders. 13 pytest API tests, mypy strict, ruff. Runs in Docker capped at 1 CPU / 512 MB so results are comparable between runs |
 | Scenarios | [`tests/scenarios/`](tests/scenarios): `smoke`, `load`, `stress`, `spike`, `soak`, `breakpoint` |
 | User flows | [`tests/lib/api.ts`](tests/lib/api.ts): anonymous browsing (catalog page, search, product card) and buying (login once per VU, create order, read history), every response checked |
 | SLOs | [`tests/lib/thresholds.ts`](tests/lib/thresholds.ts): error rate < 1 %, checks > 99 %, p95 budget **per endpoint** via `name` tags |
-| Reporting | [`tests/lib/summary.ts`](tests/lib/summary.ts): Markdown table in the GitHub job summary, JUnit XML, raw JSON; [`scripts/plot_latency.py`](scripts/plot_latency.py) draws p95 over time from k6 CSV output |
+| Reporting | [`tests/lib/summary.ts`](tests/lib/summary.ts): Markdown table in the GitHub job summary, JUnit XML and raw JSON in the run artifacts; [`scripts/plot_latency.py`](scripts/plot_latency.py) draws p95 over time from k6 CSV output |
 | CI | [`ci.yml`](.github/workflows/ci.yml): typecheck, Prettier, ruff, mypy, pytest, then a k6 smoke against the Docker container as a gate on every PR. [`performance.yml`](.github/workflows/performance.yml): any scenario on demand with duration and scale inputs |
 
 ## Design decisions
@@ -45,13 +47,14 @@ The investigation and the before/after numbers are in **[docs/REPORT.md](docs/RE
 docker compose up -d --wait sut          # or: cd sut && pip install -r requirements.txt && uvicorn app.main:app
 
 # k6 (https://grafana.com/docs/k6/latest/set-up/install-k6/)
+mkdir -p results                         # reports and CSV land here
 k6 run tests/scenarios/smoke.ts
 DURATION=2m SCALE=0.5 k6 run tests/scenarios/load.ts
 k6 run --out csv=results/metrics.csv tests/scenarios/soak.ts
 python scripts/plot_latency.py results/metrics.csv results/latency.png
 
-# or k6 in Docker
-docker compose run --rm k6 run tests/scenarios/smoke.ts
+# or k6 in Docker (on Linux run it as yourself so it can write to ./results)
+docker compose run --rm -u "$(id -u)" k6 run tests/scenarios/smoke.ts
 ```
 
 Environment: `BASE_URL` (default `http://localhost:8000`), `DURATION` for load and soak,
@@ -60,11 +63,11 @@ Environment: `BASE_URL` (default `http://localhost:8000`), `DURATION` for load a
 | Scenario | Shape | Fails the run when |
 |---|---|---|
 | smoke | 1 VU per flow, 30 s | any SLO is crossed |
-| load | 14 browse + 6 buy iterations/s (~54 req/s), 5 min | any SLO is crossed or iterations are dropped |
+| load | 14 browse + 6 buy iterations/s (~54 req/s), 5 min | any SLO is crossed or any iteration is dropped (strict on purpose: a dropped iteration means the service could not keep up) |
 | stress | x1 → x2 → x3 of load, then back to x1 | errors > 5 % (SLO breaks are expected and reported) |
 | spike | x5 burst for 1 min, then recovery | errors > 5 % |
 | soak | 70 % of load for 1 h | any SLO is crossed |
-| breakpoint | browse rate ramps to 300/s over 10 min | aborts as soon as errors ≥ 1 % or p95 ≥ 300 ms: that rate is the capacity |
+| breakpoint | browse rate ramps to 300/s over 10 min | aborts (exit code 99, expected) when errors ≥ 1 % or p95 ≥ 300 ms. Thresholds are cumulative and lag the current load, so the reported rate at stop is an upper bound; the knee is read from the latency chart |
 
 ## Development
 

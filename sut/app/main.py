@@ -135,29 +135,36 @@ def create_order(order: NewOrder, user_id: Annotated[int, Depends(current_user)]
 def list_orders(
     user_id: Annotated[int, Depends(current_user)],
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    before_id: Annotated[int | None, Query(gt=0)] = None,
+    before_id: Annotated[int | None, Query(gt=0, le=2**63 - 1)] = None,
 ) -> list[dict[str, object]]:
     """Newest orders first, keyset-paginated: pass the last id seen as before_id.
 
-    Two queries per page whatever its size (was 1 + one per order).
+    One statement per page, so orders and their items come from the same snapshot
+    (was 1 + one query per order).
     """
-    page = (user_id, before_id or 2**63 - 1, limit)
     with db.connect() as conn:
-        orders = {
-            r["id"]: {**dict(r), "items": []}
-            for r in conn.execute(
-                "SELECT id, total_cents, created_at FROM orders "
-                "WHERE user_id = ? AND id < ? ORDER BY id DESC LIMIT ?",
-                page,
-            )
-        }
-        for r in conn.execute(
-            "SELECT order_id, product_id, quantity, price_cents FROM order_items "
-            "WHERE order_id IN (SELECT id FROM orders "
-            "WHERE user_id = ? AND id < ? ORDER BY id DESC LIMIT ?) ORDER BY id",
-            page,
-        ):
-            orders[r["order_id"]]["items"].append(
+        rows = conn.execute(
+            "SELECT o.id, o.total_cents, o.created_at, "
+            "i.product_id, i.quantity, i.price_cents "
+            "FROM (SELECT id, total_cents, created_at FROM orders "
+            "      WHERE user_id = ? AND id < ? ORDER BY id DESC LIMIT ?) AS o "
+            "LEFT JOIN order_items AS i ON i.order_id = o.id "
+            "ORDER BY o.id DESC, i.id",
+            (user_id, before_id or 2**63 - 1, limit),
+        ).fetchall()
+    orders: dict[int, dict[str, object]] = {}
+    items: dict[int, list[dict[str, int]]] = {}
+    for r in rows:
+        if r["id"] not in orders:
+            items[r["id"]] = []
+            orders[r["id"]] = {
+                "id": r["id"],
+                "total_cents": r["total_cents"],
+                "created_at": r["created_at"],
+                "items": items[r["id"]],
+            }
+        if r["product_id"] is not None:  # LEFT JOIN: an order always has items, but be safe
+            items[r["id"]].append(
                 {
                     "product_id": r["product_id"],
                     "quantity": r["quantity"],
