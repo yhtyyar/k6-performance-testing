@@ -2,6 +2,7 @@
 import { browseCatalog, placeOrder } from '../lib/api.ts';
 import { scaled } from '../lib/config.ts';
 import { summaryTrendStats } from '../lib/options.ts';
+import { OBSERVE_ENDPOINTS } from '../lib/thresholds.ts';
 export { handleSummary } from '../lib/summary.ts';
 
 const spike = (base: number) => [
@@ -33,7 +34,7 @@ export const options = {
       maxVUs: scaled(200),
     },
   },
-  thresholds: { http_req_failed: ['rate<0.05'] },
+  thresholds: { ...OBSERVE_ENDPOINTS, http_req_failed: ['rate<0.05'] },
   summaryTrendStats,
 };
 

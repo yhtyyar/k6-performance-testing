@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS order_items (
     quantity INTEGER NOT NULL,
     price_cents INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
 """
 
 CATEGORIES = ["books", "games", "music", "toys", "tools", "garden", "kitchen", "sports"]
@@ -69,8 +70,10 @@ def connect() -> Iterator[sqlite3.Connection]:
 
 
 def init_db(reset: bool = True) -> None:
-    if reset and os.path.exists(DB_PATH):
-        os.remove(DB_PATH)
+    if reset:
+        for path in (DB_PATH, f"{DB_PATH}-wal", f"{DB_PATH}-shm"):
+            if os.path.exists(path):
+                os.remove(path)
     with connect() as conn:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA)

@@ -21,7 +21,7 @@ export function login(username: string): string {
   );
   const ok = check(res, {
     'login: status 200': (r) => r.status === 200,
-    'login: token present': (r) => typeof r.json('token') === 'string',
+    'login: token present': (r) => r.status === 200 && typeof r.json('token') === 'string',
   });
   if (!ok) fail(`login failed for ${username}: HTTP ${res.status}`);
   return res.json('token') as string;
@@ -39,7 +39,7 @@ export function browseCatalog(): void {
   );
   check(page, {
     'catalog: status 200': (r) => r.status === 200,
-    'catalog: 20 items': (r) => (r.json() as unknown[]).length === 20,
+    'catalog: 20 items': (r) => r.status === 200 && (r.json() as unknown[]).length === 20,
   });
 
   const search = http.get(
@@ -52,7 +52,7 @@ export function browseCatalog(): void {
   const product = http.get(`${BASE_URL}/products/${id}`, tag('GET /products/:id'));
   check(product, {
     'product: status 200': (r) => r.status === 200,
-    'product: right id': (r) => r.json('id') === id,
+    'product: right id': (r) => r.status === 200 && r.json('id') === id,
   });
 }
 
@@ -68,14 +68,15 @@ export function placeOrder(): void {
   });
   check(created, {
     'order: status 201': (r) => r.status === 201,
-    'order: positive total': (r) => (r.json('total_cents') as number) > 0,
+    'order: positive total': (r) => r.status === 201 && (r.json('total_cents') as number) > 0,
   });
 
   const history = http.get(`${BASE_URL}/orders`, { headers, ...tag('GET /orders') });
   check(history, {
     'history: status 200': (r) => r.status === 200,
     'history: has the new order': (r) =>
-      created.status !== 201 ||
-      (r.json() as { id: number }[]).some((o) => o.id === created.json('id')),
+      r.status === 200 &&
+      (created.status !== 201 ||
+        (r.json() as { id: number }[]).some((o) => o.id === created.json('id'))),
   });
 }

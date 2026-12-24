@@ -3,6 +3,7 @@
 import { browseCatalog, placeOrder } from '../lib/api.ts';
 import { scaled } from '../lib/config.ts';
 import { summaryTrendStats } from '../lib/options.ts';
+import { OBSERVE_ENDPOINTS } from '../lib/thresholds.ts';
 export { handleSummary } from '../lib/summary.ts';
 
 const stages = (peak: number) => [
@@ -38,7 +39,7 @@ export const options = {
     },
   },
   // Stress is expected to break SLOs at x3; the report shows where. Only errors fail the run.
-  thresholds: { http_req_failed: ['rate<0.05'] },
+  thresholds: { ...OBSERVE_ENDPOINTS, http_req_failed: ['rate<0.05'] },
   summaryTrendStats,
 };
 

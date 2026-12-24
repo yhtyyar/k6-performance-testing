@@ -3,15 +3,17 @@
 
 type Thresholds = Record<string, { ok: boolean }>;
 type Metric = { type: string; values: Record<string, number>; thresholds?: Thresholds };
+const ENDPOINT_PREFIX = 'http_req_duration{name:';
 type Check = { name: string; passes: number; fails: number };
 type Group = { checks: Check[]; groups: Group[] };
-type SummaryData = {
+export type SummaryData = {
   metrics: Record<string, Metric>;
   root_group: Group;
   state: { testRunDurationMs: number };
 };
 
 const ms = (v: number | undefined) => (v === undefined ? '–' : v.toFixed(1));
+const pct = (v: number | undefined) => (v === undefined ? '–' : `${(v * 100).toFixed(2)} %`);
 const xml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -30,7 +32,7 @@ export function markdown(data: SummaryData): string {
   const rows = thresholdRows(data);
   const failed = rows.filter((r) => !r.ok);
   const endpoints = Object.keys(m)
-    .filter((k) => k.startsWith('http_req_duration{name:'))
+    .filter((k) => k.startsWith(ENDPOINT_PREFIX))
     .sort();
   const badChecks = allChecks(data.root_group).filter((c) => c.fails > 0);
 
@@ -38,9 +40,9 @@ export function markdown(data: SummaryData): string {
     `## ${failed.length === 0 ? '✅ All thresholds passed' : `❌ ${failed.length} threshold(s) failed`}`,
     '',
     `Duration ${(data.state.testRunDurationMs / 1000).toFixed(0)} s · ` +
-      `${m.http_reqs.values.count} requests (${m.http_reqs.values.rate.toFixed(1)}/s) · ` +
-      `errors ${(m.http_req_failed.values.rate * 100).toFixed(2)} % · ` +
-      `checks ${(m.checks.values.rate * 100).toFixed(2)} %` +
+      `${m.http_reqs?.values.count ?? 0} requests (${ms(m.http_reqs?.values.rate)}/s) · ` +
+      `errors ${pct(m.http_req_failed?.values.rate)} · ` +
+      `checks ${pct(m.checks?.values.rate)}` +
       (m.dropped_iterations ? ` · dropped iterations ${m.dropped_iterations.values.count}` : ''),
     '',
     '| Endpoint | p50, ms | p95, ms | p99, ms | max, ms | SLO |',
@@ -50,7 +52,7 @@ export function markdown(data: SummaryData): string {
       const slo = Object.entries(m[k].thresholds ?? {})
         .map(([e, t]) => `${t.ok ? '✅' : '❌'} ${e}`)
         .join(', ');
-      return `| \`${k.slice(23, -1)}\` | ${ms(v.med)} | ${ms(v['p(95)'])} | ${ms(v['p(99)'])} | ${ms(v.max)} | ${slo || '–'} |`;
+      return `| \`${k.slice(ENDPOINT_PREFIX.length, -1)}\` | ${ms(v.med)} | ${ms(v['p(95)'])} | ${ms(v['p(99)'])} | ${ms(v.max)} | ${slo || '–'} |`;
     }),
   ];
   if (failed.length) {
