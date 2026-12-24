@@ -93,6 +93,28 @@ Two things follow:
   capacity, and so proved nothing. It now goes to 6 × (~320 req/s) and back, which is where the
   service actually bends.
 
+## What the stress run shows
+
+![stress: p95 per endpoint](img/stress.png)
+
+[Stress run 51639861976](https://github.com/yhtyyar/k6-performance-testing/actions/runs/51639861976),
+15 minutes, x1 → x2 → x4 → x6 of the expected peak and back:
+
+| Minute | 1–10 (x1…x4) | 11–13 (x6, ~320 req/s) | 14–15 (back to x1) |
+|---|---:|---:|---:|
+| p95, all endpoints, ms | 4–6 | 5392–5995 | 5 |
+
+- **Up to 4 × the peak nothing moves.** p95 stays at 4–6 ms; the queue absorbs it.
+- **At 6 × the service collapses into a queue**, not into errors: p95 goes to ~6 s, `POST /orders`
+  peaks above 10 s, and 5,066 iterations are dropped because no VU was free in time. A closed-model
+  test with a fixed VU count would have shown a lower request rate instead and looked healthier than
+  reality.
+- **Recovery is immediate.** One minute after the load drops back, p95 is 5 ms again. Nothing had to
+  be restarted, and the data integrity checks passed afterwards.
+- **27 requests out of 121,068 returned 500** (0.02 %), all of them `POST /orders` in minutes 11–13.
+  Under overload the service should shed load deliberately (503 with `Retry-After`), not raise.
+  Being measured in the service log; see the repository issues.
+
 ## Limits of this measurement
 
 - One run per variant on shared GitHub runners. The differences here are 3 orders of magnitude, far
