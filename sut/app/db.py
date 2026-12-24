@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS order_items (
     quantity INTEGER NOT NULL,
     price_cents INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);
 """
 
 CATEGORIES = ["books", "games", "music", "toys", "tools", "garden", "kitchen", "sports"]
