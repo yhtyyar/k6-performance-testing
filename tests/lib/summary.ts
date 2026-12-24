@@ -33,6 +33,8 @@ export function markdown(data: SummaryData): string {
   const failed = rows.filter((r) => !r.ok);
   const endpoints = Object.keys(m)
     .filter((k) => k.startsWith(ENDPOINT_PREFIX))
+    // A scenario that never calls an endpoint still has its sub-metric, all zeros: leave it out.
+    .filter((k) => m[k].values.max > 0)
     .sort();
   const badChecks = allChecks(data.root_group).filter((c) => c.fails > 0);
 

@@ -39,6 +39,9 @@ the effect of pagination: **[docs/REPORT.md](docs/REPORT.md)**.
   are local.
 - **Heavy runs are manual.** Shared CI runners are noisy and long runs cost minutes; PRs get the
   smoke gate, everything else is `workflow_dispatch`.
+- **Scenario sizes come from a measurement, not a guess.** A breakpoint run put the capacity of the
+  1-CPU container at about 500 req/s, so stress goes to ~320 req/s rather than the 160 req/s of the
+  first version, which never made the service bend ([docs/REPORT.md](docs/REPORT.md)).
 
 ## Run locally
 
@@ -64,7 +67,7 @@ Environment: `BASE_URL` (default `http://localhost:8000`), `DURATION` for load a
 |---|---|---|
 | smoke | 1 VU per flow, 30 s | any SLO is crossed |
 | load | 14 browse + 6 buy iterations/s (~54 req/s), 5 min | any SLO is crossed or any iteration is dropped (strict on purpose: a dropped iteration means the service could not keep up) |
-| stress | x1 → x2 → x3 of load, then back to x1 | errors > 5 % (SLO breaks are expected and reported) |
+| stress | x1 → x2 → x4 → x6 of load (to ~320 req/s), then back to x1 | errors > 5 % (SLO breaks are expected and reported per endpoint) |
 | spike | x5 burst for 1 min, then recovery | errors > 5 % |
 | soak | 70 % of load for 1 h | any SLO is crossed |
 | breakpoint | browse rate ramps to 300/s over 10 min | aborts (exit code 99, expected) when errors ≥ 1 % or p95 ≥ 300 ms. Thresholds are cumulative and lag the current load, so the reported rate at stop is an upper bound; the knee is read from the latency chart |

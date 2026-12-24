@@ -76,6 +76,23 @@ After, every endpoint:
    whose code never changed, went from 1.3 to 89.9 ms p95. Per-endpoint thresholds point straight at
    the culprit; a single global p95 would not.
 
+## Capacity of the fixed service
+
+With the fix in place, [a breakpoint run](https://github.com/yhtyyar/k6-performance-testing/actions/runs/51633854062)
+ramped browsing from 5 to 300 iterations/s and stopped at **~169 iterations/s, about 500 req/s**, when
+p95 of `GET /products` crossed 300 ms. Errors stayed at 0 %: the container does not fail, it queues
+(493 iterations were dropped because no VU was free in time). Averaged over the run that is 253 req/s
+on one CPU core.
+
+Two things follow:
+
+- The thresholds are cumulative, so the stop comes after the real knee. In the CSV, p99 of
+  `GET /products/:id` is still 2 ms at 150 req/s and 1164 ms over the whole run, so the knee is close
+  to the end of the ramp; treat 500 req/s as an upper bound.
+- The original `stress` scenario topped out at 3 × the expected peak, about 160 req/s, well inside
+  capacity, and so proved nothing. It now goes to 6 × (~320 req/s) and back, which is where the
+  service actually bends.
+
 ## Limits of this measurement
 
 - One run per variant on shared GitHub runners. The differences here are 3 orders of magnitude, far
