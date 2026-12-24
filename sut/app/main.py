@@ -132,21 +132,36 @@ def create_order(order: NewOrder, user_id: Annotated[int, Depends(current_user)]
 
 
 @app.get("/orders")
-def list_orders(user_id: Annotated[int, Depends(current_user)]) -> list[dict[str, object]]:
+def list_orders(
+    user_id: Annotated[int, Depends(current_user)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    before_id: Annotated[int | None, Query(gt=0)] = None,
+) -> list[dict[str, object]]:
+    """Newest orders first, keyset-paginated: pass the last id seen as before_id.
+
+    Two queries per page whatever its size (was 1 + one per order).
+    """
+    page = (user_id, before_id or 2**63 - 1, limit)
     with db.connect() as conn:
-        orders = [
-            dict(r)
+        orders = {
+            r["id"]: {**dict(r), "items": []}
             for r in conn.execute(
-                "SELECT id, total_cents, created_at FROM orders WHERE user_id = ? ORDER BY id DESC",
-                (user_id,),
+                "SELECT id, total_cents, created_at FROM orders "
+                "WHERE user_id = ? AND id < ? ORDER BY id DESC LIMIT ?",
+                page,
             )
-        ]
-        for o in orders:
-            o["items"] = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT product_id, quantity, price_cents FROM order_items WHERE order_id = ?",
-                    (o["id"],),
-                )
-            ]
-    return orders
+        }
+        for r in conn.execute(
+            "SELECT order_id, product_id, quantity, price_cents FROM order_items "
+            "WHERE order_id IN (SELECT id FROM orders "
+            "WHERE user_id = ? AND id < ? ORDER BY id DESC LIMIT ?) ORDER BY id",
+            page,
+        ):
+            orders[r["order_id"]]["items"].append(
+                {
+                    "product_id": r["product_id"],
+                    "quantity": r["quantity"],
+                    "price_cents": r["price_cents"],
+                }
+            )
+    return list(orders.values())

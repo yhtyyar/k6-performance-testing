@@ -67,3 +67,20 @@ def test_order_for_unknown_product_rolls_back(client: TestClient, auth: dict[str
 def test_order_quantity_is_bounded(client: TestClient, auth: dict[str, str]) -> None:
     r = client.post("/orders", json={"items": [{"product_id": 1, "quantity": 11}]}, headers=auth)
     assert r.status_code == 422
+
+
+def test_orders_history_is_paginated_newest_first(client: TestClient, auth: dict[str, str]) -> None:
+    ids = [
+        client.post(
+            "/orders", json={"items": [{"product_id": i, "quantity": 1}]}, headers=auth
+        ).json()["id"]
+        for i in range(1, 6)
+    ]
+    first = client.get("/orders", params={"limit": 2}, headers=auth).json()
+    assert [o["id"] for o in first] == [ids[4], ids[3]]
+    assert first[0]["items"] == [
+        {"product_id": 5, "quantity": 1, "price_cents": first[0]["total_cents"]}
+    ]
+    rest = client.get("/orders", params={"before_id": ids[3], "limit": 10}, headers=auth).json()
+    assert [o["id"] for o in rest] == [ids[2], ids[1], ids[0]]
+    assert client.get("/orders", params={"limit": 101}, headers=auth).status_code == 422
