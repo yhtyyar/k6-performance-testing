@@ -1,0 +1,19 @@
+# docker compose up -d --wait sut          start the shop API on :8000
+# docker compose run --rm k6 run tests/scenarios/smoke.ts
+services:
+  sut:
+    build: ./sut
+    ports: ["8000:8000"]
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 512M } # fixed budget: results comparable between runs
+
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [tools]
+    depends_on:
+      sut: { condition: service_healthy }
+    environment:
+      BASE_URL: http://sut:8000
+    working_dir: /scripts
+    volumes: ["./:/scripts"]

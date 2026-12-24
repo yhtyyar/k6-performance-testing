@@ -1,0 +1,60 @@
+name: Performance
+
+# Heavy runs are manual only: a load test on every push would burn CI minutes
+# and shared runners are too noisy for strict gates on long tests.
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Scenario to run
+        type: choice
+        options: [load, stress, spike, soak, breakpoint]
+        default: load
+      duration:
+        description: Duration for load/soak (k6 format, e.g. 5m, 15m)
+        default: ""
+      scale:
+        description: Multiplier for arrival rates and VUs
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose up -d --wait sut
+      - uses: grafana/setup-k6-action@v1
+        with:
+          k6-version: "2.4.0"
+      - name: k6 ${{ inputs.scenario }}
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+          DURATION: ${{ inputs.duration }}
+          SCALE: ${{ inputs.scale }}
+        run: |
+          [ -n "$DURATION" ] || unset DURATION
+          mkdir -p results
+          k6 run --out csv=results/metrics.csv "tests/scenarios/${SCENARIO}.ts"
+      - uses: actions/setup-python@v7
+        if: always()
+        with:
+          python-version: "3.12"
+      - name: Latency chart and job summary
+        if: always()
+        run: |
+          pip install -q -r scripts/requirements.txt
+          python scripts/plot_latency.py results/metrics.csv results/latency.png || true
+          cat results/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+          gzip -f results/metrics.csv || true
+      - name: Resource usage of the service
+        if: always()
+        run: docker stats --no-stream
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ inputs.scenario }}-results
+          path: results/

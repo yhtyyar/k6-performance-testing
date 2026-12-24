@@ -1,0 +1,15 @@
+{
+  "name": "k6-performance-testing",
+  "private": true,
+  "description": "Type-checked k6 load tests for a demo shop API",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write tests",
+    "format:check": "prettier --check tests"
+  },
+  "devDependencies": {
+    "@types/k6": "2.4.1",
+    "prettier": "3.10.3",
+    "typescript": "7.1.2"
+  }
+}
