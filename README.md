@@ -20,7 +20,8 @@ the effect of pagination: **[docs/REPORT.md](docs/REPORT.md)**.
 | User flows | [`tests/lib/api.ts`](tests/lib/api.ts): anonymous browsing (catalog page, search, product card) and buying (login once per VU, create order, read history), every response checked |
 | SLOs | [`tests/lib/thresholds.ts`](tests/lib/thresholds.ts): error rate < 1 %, checks > 99 %, p95 budget **per endpoint** via `name` tags |
 | Reporting | [`tests/lib/summary.ts`](tests/lib/summary.ts): Markdown table in the GitHub job summary, JUnit XML and raw JSON in the run artifacts; [`scripts/plot_latency.py`](scripts/plot_latency.py) draws p95 over time from k6 CSV output |
-| CI | [`ci.yml`](.github/workflows/ci.yml): typecheck, Prettier, ruff, mypy, pytest, then a k6 smoke against the Docker container as a gate on every PR. [`performance.yml`](.github/workflows/performance.yml): any scenario on demand with duration and scale inputs |
+| Data integrity | [`scripts/check_data_integrity.py`](scripts/check_data_integrity.py): after every run, SQL invariants on the service's database (no orphaned items, totals equal the sum of their items, no negative stock, stock sold matches stock removed) plus a cross-check that the number of orders k6 says it created is the number the database holds |
+| CI | [`ci.yml`](.github/workflows/ci.yml): typecheck, Prettier, ruff, mypy, pytest, then a k6 smoke against the Docker container and the integrity checks as a gate on every PR. [`performance.yml`](.github/workflows/performance.yml): any scenario on demand with duration and scale inputs |
 
 ## Design decisions
 
@@ -39,6 +40,9 @@ the effect of pagination: **[docs/REPORT.md](docs/REPORT.md)**.
   are local.
 - **Heavy runs are manual.** Shared CI runners are noisy and long runs cost minutes; PRs get the
   smoke gate, everything else is `workflow_dispatch`.
+- **Speed is not the only question.** A load test that leaves the database inconsistent has found
+  a worse bug than a slow one, so every run ends with SQL invariant checks against the real data the
+  test produced; they fail the job.
 - **Scenario sizes come from a measurement, not a guess.** A breakpoint run put the capacity of the
   1-CPU container at about 500 req/s, so stress goes to ~320 req/s rather than the 160 req/s of the
   first version, which never made the service bend ([docs/REPORT.md](docs/REPORT.md)).
@@ -55,6 +59,10 @@ k6 run tests/scenarios/smoke.ts
 DURATION=2m SCALE=0.5 k6 run tests/scenarios/load.ts
 k6 run --out csv=results/metrics.csv tests/scenarios/soak.ts
 python scripts/plot_latency.py results/metrics.csv results/latency.png
+
+# did the run leave the data consistent?
+docker compose cp sut:/srv/shop.db results/shop.db
+python scripts/check_data_integrity.py results/shop.db results/summary.json
 
 # or k6 in Docker (on Linux run it as yourself so it can write to ./results)
 docker compose run --rm -u "$(id -u)" k6 run tests/scenarios/smoke.ts

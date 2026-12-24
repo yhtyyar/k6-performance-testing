@@ -48,6 +48,11 @@ jobs:
           k6-version: "2.4.0"
       - name: k6 smoke
         run: mkdir -p results && k6 run tests/scenarios/smoke.ts
+      - name: Data integrity after the run
+        if: always()
+        run: |
+          docker compose cp sut:/srv/shop.db results/shop.db
+          python scripts/check_data_integrity.py results/shop.db results/summary.json
       - name: Job summary
         if: always()
         run: cat results/summary.md >> "$GITHUB_STEP_SUMMARY" || true

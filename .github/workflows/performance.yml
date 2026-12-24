@@ -53,6 +53,11 @@ jobs:
         if: always()
         with:
           python-version: "3.12"
+      - name: Data integrity after the run
+        if: always()
+        run: |
+          docker compose cp sut:/srv/shop.db results/shop.db
+          python scripts/check_data_integrity.py results/shop.db results/summary.json
       - name: Latency chart and job summary
         if: always()
         run: |
